@@ -4,7 +4,6 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>FPL CAFE — Live Bonus & Stats</title>
-  <meta name="description" content="Fixtures لايف + BPS→Bonus + إحصائيات دفاعية حسب المركز مع Total و Defcon"/>
   <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
   <style>
     :root{--bg:#0b0e14;--card:#121621;--border:#1e2433;--ink:#e6e6e6;--muted:#9aa4b2;--accent:#2f7;}
@@ -12,7 +11,7 @@
     body{font-family:'Tajawal',system-ui,-apple-system,Segoe UI,Roboto,Arial;background:var(--bg);color:var(--ink);margin:0;}
     header{position:sticky;top:0;background:linear-gradient(180deg,rgba(11,14,20,.95),rgba(11,14,20,.7));backdrop-filter:blur(6px);
            border-bottom:1px solid var(--border);padding:12px 16px;z-index:5;}
-    .wrap{max-width:1100px;margin:0 auto;}
+    .wrap{max-width:1200px;margin:0 auto;}
     h1{margin:0;font-size:28px;color:var(--accent);font-weight:900;}
     .subtitle{font-size:14px;color:var(--muted);margin-bottom:8px;}
     .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
@@ -20,24 +19,22 @@
     button{cursor:pointer}
     .status{font-size:12px;color:var(--muted)}
     main{padding:16px}
-    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px}
     .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px}
     .fixture-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
     .teams{font-weight:800}
     .kickoff{font-size:12px;color:var(--muted)}
     .pill{font-size:12px;padding:2px 10px;border-radius:999px;border:1px solid var(--border)}
     .pill.live{border-color:var(--accent);}
-    table{width:100%;border-collapse:collapse}
-    th,td{padding:6px 8px;border-bottom:1px dashed #23293b;font-size:13px;vertical-align:middle;text-align:center}
+    table{width:100%;border-collapse:collapse;table-layout:fixed}
+    th,td{padding:6px 8px;border-bottom:1px dashed #23293b;font-size:13px;vertical-align:middle;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     td:first-child, th:first-child{ text-align:right }
     .bonus{font-weight:800}
     .muted{color:var(--muted)}
     .tag{font-size:11px;border:1px solid #2a3247;border-radius:999px;padding:1px 6px;margin-left:4px}
-    .cap{border-color:#ffd54f;color:#ffd54ف}
+    .cap{border-color:#ffd54f;color:#ffd54f}
     .vc{border-color:#81d4fa;color:#81d4fa}
-    .num{min-width:28px;display:inline-block}
     .hi{color:#2f7;font-weight:700}
-    footer{color:var(--muted);font-size:12px;margin:20px 0}
   </style>
 </head>
 <body>
@@ -58,8 +55,8 @@
   <main class="wrap">
     <div id="legend" class="muted" style="margin-bottom:10px"></div>
     <div id="fixtures" class="grid"></div>
-    <footer>
-      <div>يعرض أعلى BPS ويحوّله إلى Bonus (3/2/1). كما يعرض إحصائيات دفاعية حسب المركز مع عمود <b>Total</b> وقيمة <b>Defcon</b> (2) عند بلوغ العتبة: المدافع/الحارس 10 — الوسط/المهاجم 12.</div>
+    <footer class="muted" style="font-size:12px;margin-top:16px">
+      DEF/GK: Clea, Blk, Int, Tack — MID/FWD: Clea, Blk, CBI, Tack, Recv. يظهر Defcon = 2 إذا Total ≥ 10 (دفاع/حارس) أو ≥ 12 (وسط/هجوم).
     </footer>
   </main>
 
@@ -81,6 +78,7 @@
     async function j(url){ const r=await fetch(url); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }
     function idMap(arr){ const m=new Map(); for(const x of arr) m.set(x.id,x); return m; }
     function teamShort(BOOT,id){ return BOOT.teams.find(t=>t.id===id)?.short_name||'?'; }
+    function getPos(elementsById, elId){ const p=elementsById.get(elId); return p ? p.element_type : null; } // 1 GK, 2 DEF, 3 MID, 4 FWD
 
     // BPS -> Bonus
     function computeBonus(bpsList){
@@ -96,31 +94,35 @@
       return awards;
     }
 
-    function getPos(elementsById, elId){ const p=elementsById.get(elId); return p ? p.element_type : null; } // 1 GK, 2 DEF, 3 MID, 4 FWD
+    // قراءة قيمة من explain حسب identifier
+    function readExplainVal(list, key){
+      if(!Array.isArray(list)) return 0;
+      const item = list.find(s => (s.identifier||'').toLowerCase() === key.toLowerCase());
+      return item ? (item.value ?? item.points ?? 0) : 0;
+    }
 
-    function val(x){ return (x==null ? 0 : x); }
-
-    function totalsFor(elStats, pos){
-      // المستعمل حسب طلبك:
-      // DEF/GK: clearances, blocks, interceptions, tackles
-      // MID/FWD: clearances, blocks(=blocked shots), CBI (clearances_blocks_interceptions), tackles, recoveries
-      const obj = {
-        clearances: val(elStats.clearances),
-        blocks:     val(elStats.blocks),                  // blocked shots
-        interceptions: val(elStats.interceptions),
-        cbi:        val(elStats.clearances_blocks_interceptions), // CBI
-        tackles:    val(elStats.tackles),
-        recoveries: val(elStats.recoveries)
+    // نستخرج كل ما نحتاجه من explain لعناصر اللاعب
+    function extractStatsFromExplain(explainEntry){
+      return {
+        clearances: readExplainVal(explainEntry,'clearances'),
+        blocks: readExplainVal(explainEntry,'blocks'), // blocked shots
+        interceptions: readExplainVal(explainEntry,'interceptions'),
+        cbi: readExplainVal(explainEntry,'clearances_blocks_interceptions'),
+        tackles: readExplainVal(explainEntry,'tackles'),
+        recoveries: readExplainVal(explainEntry,'recoveries'),
       };
+    }
 
-      if (pos===1 || pos===2) { // GK/DEF
-        const total = obj.clearances + obj.blocks + obj.interceptions + obj.tackles;
+    function computeTotalsByPos(stats, pos){
+      const s = stats || {clearances:0,blocks:0,interceptions:0,cbi:0,tackles:0,recoveries:0};
+      if(pos===1 || pos===2){ // GK/DEF
+        const total = s.clearances + s.blocks + s.interceptions + s.tackles;
         const defcon = total >= 10 ? 2 : '';
-        return { mode:'DEF', total, defcon, ...obj };
-      } else { // MID/FWD
-        const total = obj.clearances + obj.blocks + obj.cbi + obj.tackles + obj.recoveries;
+        return { mode:'DEF', total, defcon, ...s };
+      }else{ // MID/FWD
+        const total = s.clearances + s.blocks + s.cbi + s.tackles + s.recoveries;
         const defcon = total >= 12 ? 2 : '';
-        return { mode:'ATT', total, defcon, ...obj };
+        return { mode:'ATT', total, defcon, ...s };
       }
     }
 
@@ -161,8 +163,17 @@
         }
         $legend.innerHTML = `الفريق النشط: <b>${TEAM_ID}</b> — الجولة: <b>${gw}</b>`;
 
-        // explain ليس مطلوب الآن (أزلنا defcon الرسمي)، نكتفي بإحصاءات live.elements
-        const statsByElement = {};
+        // 1) explainByElement: لقراءة الإحصاءات المفصلة
+        const explainByElement = {};
+        if(Array.isArray(live.explain)){
+          for(const fx of live.explain){
+            for(const player of fx.explain || []){
+              explainByElement[player.element] = player.stats || [];
+            }
+          }
+        }
+
+        // 2) bpsByFixture من live.elements (لسرد اللاعبين وحساب البونص)
         const bpsByFixture = {};
         if(Array.isArray(live.elements)){
           for(const el of live.elements){
@@ -171,7 +182,6 @@
             const fixtureId = el.explain?.[0]?.fixture || null;
             if(!fixtureId) continue;
             (bpsByFixture[fixtureId] ||= []).push({ element: elId, bps });
-            statsByElement[elId] = el.stats || {};
           }
         }
 
@@ -187,7 +197,7 @@
           const bpsList=bpsByFixture[fxId]||[];
           const bonus=computeBonus(bpsList);
 
-          // رؤوس الأعمدة (ثابتة لسهولة القراءة)
+          // رؤوس الأعمدة (مرتبة يمين→يسار)
           const thead = `
             <thead>
               <tr>
@@ -196,7 +206,7 @@
                 <th>Bonus</th>
                 <th>Clea</th>
                 <th>Blk</th>
-                <th>${/* دفاع: Interc / وسط/هجوم: CBI */''}Int/CBI</th>
+                <th>Int/CBI</th>
                 <th>Tack</th>
                 <th>Recv</th>
                 <th>Total</th>
@@ -206,12 +216,15 @@
 
           const rows = bpsList
             .sort((a,b)=>b.bps-a.bps)
-            .slice(0,10)
+            .slice(0,12)
             .map(row=>{
               const p = elementsById.get(row.element);
               const name = p ? p.web_name : `#${row.element}`;
-              const pos = p ? p.element_type : null; // 1 GK, 2 DEF, 3 MID, 4 FWD
-              const st = totalsFor(statsByElement[row.element]||{}, pos);
+              const pos = p ? p.element_type : null;
+
+              // الإحصاءات من explain
+              const raw = extractStatsFromExplain(explainByElement[row.element]);
+              const st = computeTotalsByPos(raw, pos);
 
               const isMine = mySet.has(row.element);
               const isC = row.element===capEl;
@@ -222,22 +235,22 @@
               if(isC) tags.push('<span class="tag cap">C</span>');
               if(isVC) tags.push('<span class="tag vc">VC</span>');
 
-              // Int/CBI و Recv تُعرض حسب المركز (عند المدافعين: Interc فقط؛ عند الوسط/المهاجم: CBI + Recoveries)
+              // Int/CBI و Recv حسب المركز
               const intOrCbi = (pos===1||pos===2) ? st.interceptions : st.cbi;
               const recv = (pos===3||pos===4) ? st.recoveries : '';
 
               return `
                 <tr>
                   <td style="text-align:right">${name} ${tags.join(' ')}</td>
-                  <td class="num">${row.bps}</td>
-                  <td class="num bonus">${bonus[row.element]||0}</td>
-                  <td class="num">${st.clearances}</td>
-                  <td class="num">${st.blocks}</td>
-                  <td class="num">${intOrCbi}</td>
-                  <td class="num">${st.tackles}</td>
-                  <td class="num">${recv}</td>
-                  <td class="num ${st.total ? 'hi':''}">${st.total}</td>
-                  <td class="num">${st.defcon||''}</td>
+                  <td>${row.bps}</td>
+                  <td class="bonus">${bonus[row.element]||0}</td>
+                  <td>${st.clearances}</td>
+                  <td>${st.blocks}</td>
+                  <td>${intOrCbi}</td>
+                  <td>${st.tackles}</td>
+                  <td>${recv}</td>
+                  <td class="${st.total ? 'hi':''}">${st.total}</td>
+                  <td>${st.defcon||''}</td>
                 </tr>`;
             }).join('');
 
@@ -262,7 +275,7 @@
         $status.textContent = 'آخر تحديث: '+new Date().toLocaleTimeString();
       }catch(err){
         console.error(err);
-      $status.textContent='تعذر الجلب — حاول مجددًا';
+        $status.textContent='تعذر الجلب — حاول مجددًا';
       }
     }
 
